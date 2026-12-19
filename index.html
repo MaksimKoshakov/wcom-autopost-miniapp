@@ -20,12 +20,14 @@
     body{margin:0;background:var(--bg);color:var(--fg);font-size:15px;padding:14px 14px 90px}
     h1{font-size:18px;margin:0 0 2px}
     .sub{color:var(--hint);font-size:13px;margin:0 0 14px}
-    .row{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px}
+    .row{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin-bottom:10px;transition:box-shadow .2s,border-color .2s}
+    .row.hl{border-color:var(--accent);box-shadow:0 0 0 2px var(--accent)}
     .lab{display:flex;align-items:center;gap:8px;color:var(--hint);font-size:13px;margin-bottom:6px}
     .mk{display:inline-flex;align-items:center;justify-content:center;width:18px;height:18px;border-radius:50%;font-size:12px;font-weight:700;flex:0 0 18px}
     .mk.ok{background:var(--wc-lime);color:#111}
     .mk.au{background:#e9e9e9;color:#555}
     .mk.no{background:var(--wc-red);color:#fff}
+    .opt{color:var(--hint);font-size:12px;font-style:italic;padding:1px 0}
     input,select,textarea{width:100%;font:inherit;color:var(--fg);background:transparent;border:1px solid var(--line);border-radius:9px;padding:9px 10px}
     textarea{min-height:64px;resize:vertical}
     .chips{display:flex;flex-wrap:wrap;gap:6px}
@@ -37,6 +39,7 @@
     .cal .wd{color:var(--hint);font-size:12px;text-align:center}
     .cal button{border:1px solid var(--line);background:transparent;color:var(--fg);border-radius:8px;padding:7px 0;cursor:pointer}
     .cal button.sel{background:var(--wc-lime);border-color:var(--wc-lime);color:#111;font-weight:700}
+    .cal button.past{opacity:.28;cursor:default;border-color:transparent}
     .calnav{display:grid;grid-template-columns:44px 1fr 44px;gap:6px;align-items:center;margin-bottom:4px}
     .calnav .cur{text-align:center;font-weight:700}
     .covs{display:flex;gap:8px}
@@ -46,13 +49,14 @@
     .cov1{background:linear-gradient(135deg,var(--wc-cream),#f0d9a8)}
     .cov2{background:linear-gradient(135deg,var(--wc-red),#b3000f)}
     .prev{background:var(--card);border:1px solid var(--line);border-radius:14px;overflow:hidden;margin-top:6px}
-    .prev .ph{height:120px}
+    .prev .ph{height:120px;position:relative}
+    .prev .ph .pt{position:absolute;left:12px;bottom:10px;right:12px;font-weight:700;font-size:17px;line-height:1.15;color:#111}
+    .prev .ph.cov2 .pt{color:#fff}
     .prev .bd{padding:10px 12px}
     .prev .t{font-weight:700;font-size:16px;margin:0 0 4px}
     .prev .m{color:var(--hint);font-size:13px;margin:2px 0}
     .prev .tag{display:inline-block;background:var(--wc-lime);color:#111;border-radius:999px;padding:2px 10px;font-size:12px;font-weight:700;margin-top:6px}
     .devbtn{position:fixed;left:14px;right:14px;bottom:14px;padding:14px;border:none;border-radius:12px;background:var(--wc-lime);color:#111;font-weight:700;font-size:16px;cursor:pointer}
-    .devbtn:disabled{opacity:.45}
     .warn{color:var(--wc-red);font-size:12px;margin-top:4px}
   </style>
 </head>
@@ -63,7 +67,7 @@
 
   <h1 style="font-size:15px;margin-top:18px">Как будет в ленте WCom</h1>
   <div class="prev" id="preview">
-    <div class="ph" id="pvPh"></div>
+    <div class="ph" id="pvPh"><span class="pt" id="pvPhTitle"></span></div>
     <div class="bd">
       <p class="t" id="pvTitle">—</p>
       <p class="m" id="pvWhen">—</p>
@@ -87,12 +91,17 @@
     var WD = ["Пн","Вт","Ср","Чт","Пт","Сб","Вс"];
     var MN = ["января","февраля","марта","апреля","мая","июня","июля","августа","сентября","октября","ноября","декабря"];
     var MNom = ["Январь","Февраль","Март","Апрель","Май","Июнь","Июль","Август","Сентябрь","Октябрь","Ноябрь","Декабрь"];
+    var TP = ["12:00","15:00","18:00","19:00","20:00"]; // быстрые пресеты времени
+
+    // «Сегодня» по локальному времени устройства пользователя.
+    var now = new Date();
+    var TODAY = { y: now.getFullYear(), m: now.getMonth()+1, d: now.getDate() };
 
     function qp(name){ var m = new RegExp("[?&]"+name+"=([^&]+)").exec(location.search); return m?decodeURIComponent(m[1]):""; }
 
     // payload из URL или демо-дефолт (для открытия в обычном браузере)
     var DEFAULT = {id:"DEMO",t:"Мастер-класс по керамике",d:"",tm:"",du:90,p:"ул. Мира, 3",c:"Екатеринбург",
-      cat:"craft",pr:"1500 ₽",cov:1,desc:"Лепим и расписываем. Материалы включены.",
+      cat:"craft",pr:"1500 ₽",cov:1,desc:"",
       m:{t:"\u2713",d:"!",tm:"!",p:"\u2713",c:"~",cat:"~",pr:"\u2713",cov:"~"}};
     var P;
     try{ var raw=qp("d"); P = raw ? JSON.parse(raw) : DEFAULT; }catch(e){ P = DEFAULT; }
@@ -103,17 +112,20 @@
       place:P.p||"", online:(P.p||"").indexOf("Онлайн")>=0, city:P.c||"", cat:P.cat||"other",
       free:(P.pr||"").toLowerCase().indexOf("беспл")>=0, priceNum: (String(P.pr||"").match(/\d[\d\s]*/)||[""])[0].replace(/\s/g,""),
       cov: typeof P.cov==="number"?P.cov:0, desc:P.desc||"",
+      custTime: !!(P.tm && TP.indexOf(P.tm)<0),
       m: P.m||{}
     };
     var calYM = parseYM(S.date);
+    var openPickerNext = false;
 
     function parseYM(disp){
       var mm = /(\d{1,2})\s+([а-я]+)/.exec((disp||"").toLowerCase());
-      if(mm){ var mi = MN.findIndex(function(x){return x.indexOf(mm[2].slice(0,4))===0}); if(mi>=0) return {y:2026,m:mi+1}; }
-      return {y:2026,m:12};
+      if(mm){ var mi = MN.findIndex(function(x){return x.indexOf(mm[2].slice(0,4))===0}); if(mi>=0) return {y:TODAY.y,m:mi+1}; }
+      return {y:TODAY.y,m:TODAY.m};
     }
     function pad(n){return(n<10?"0":"")+n;}
     function fmtDate(y,m,d){ var dt=new Date(Date.UTC(y,m-1,d)); var wd=WD[(dt.getUTCDay()+6)%7]; return wd+", "+d+" "+MN[m-1]; }
+    function isPast(y,m,d){ return y<TODAY.y || (y===TODAY.y && (m<TODAY.m || (m===TODAY.m && d<TODAY.d))); }
     function priceStr(){ return S.free?"Бесплатно":(S.priceNum? (S.priceNum+" ₽") : ""); }
     function placeStr(){ return S.online?"🌐 Онлайн":(S.place||""); }
     function catLabel(k){ var c=CATS.find(function(x){return x.key===k}); return c?c.label:"Другое"; }
@@ -132,66 +144,102 @@
     function required(){ // есть ли незаполненные обязательные (!)
       return !S.title || !S.date || !S.time || !(S.online||S.place);
     }
+    // первое незаполненное обязательное поле (для подписи кнопки и прокрутки)
+    function firstMissing(){
+      if(!S.title) return {key:"t",label:"Укажите название"};
+      if(!S.date) return {key:"d",label:"Укажите дату"};
+      if(!S.time) return {key:"tm",label:"Укажите время"};
+      if(!(S.online||S.place)) return {key:"p",label:"Укажите место"};
+      return null;
+    }
+    function scrollToField(key){
+      var el=document.getElementById("row_"+key);
+      if(!el) return;
+      el.scrollIntoView({behavior:"smooth",block:"center"});
+      el.classList.add("hl");
+      setTimeout(function(){ el.classList.remove("hl"); }, 1600);
+    }
 
-    function row(key,labelText,filled,inner){
-      return '<div class="row"><div class="lab">'+mkEl(key,filled)+'<span>'+labelText+'</span></div>'+inner+'</div>';
+    function row(key,labelText,markHtml,inner){
+      return '<div class="row" id="row_'+key+'"><div class="lab">'+markHtml+'<span>'+labelText+'</span></div>'+inner+'</div>';
     }
 
     function render(){
       var f=document.getElementById("form"); f.innerHTML="";
       var html="";
-      html+=row("t","Название",!!S.title,'<input id="f_title" value="'+esc(S.title)+'" placeholder="Название мероприятия">');
+      html+=row("t","Название",mkEl("t",!!S.title),'<input id="f_title" value="'+esc(S.title)+'" placeholder="Название мероприятия">');
 
-      // дата — календарь
+      // дата — календарь, прошедшие дни заблокированы
       var calH='<div class="calnav"><button id="calprev">‹</button><div class="cur">'+MNom[calYM.m-1]+" "+calYM.y+'</div><button id="calnext">›</button></div>';
       calH+='<div class="cal">'; for(var w=0;w<7;w++) calH+='<div class="wd">'+WD[w]+'</div>';
       var first=new Date(Date.UTC(calYM.y,calYM.m-1,1)); var start=(first.getUTCDay()+6)%7;
       var days=new Date(Date.UTC(calYM.y,calYM.m,0)).getUTCDate();
       for(var b=0;b<start;b++) calH+='<div></div>';
-      for(var dd=1;dd<=days;dd++){ var disp=fmtDate(calYM.y,calYM.m,dd); var sel=(S.date===disp)?" sel":""; calH+='<button class="d'+sel+'" data-d="'+dd+'">'+dd+'</button>'; }
+      for(var dd=1;dd<=days;dd++){
+        var disp=fmtDate(calYM.y,calYM.m,dd);
+        if(isPast(calYM.y,calYM.m,dd)){ calH+='<button class="past" disabled>'+dd+'</button>'; }
+        else { var sel=(S.date===disp)?" sel":""; calH+='<button class="d'+sel+'" data-d="'+dd+'">'+dd+'</button>'; }
+      }
       calH+='</div>';
-      html+=row("d","Дата",!!S.date,(S.date?'<div style="margin-bottom:6px">'+esc(S.date)+'</div>':'')+calH);
+      html+=row("d","Дата",mkEl("d",!!S.date),(S.date?'<div style="margin-bottom:6px">'+esc(S.date)+'</div>':'')+calH);
 
-      html+=row("tm","Время",!!S.time,'<div class="flex"><input id="f_time" type="time" value="'+esc(S.time)+'">'+
-        '<select id="f_du"><option value="60"'+(S.du===60?" selected":"")+'>1 ч</option><option value="90"'+(S.du===90?" selected":"")+'>1,5 ч</option><option value="120"'+(S.du===120?" selected":"")+'>2 ч</option><option value="180"'+(S.du===180?" selected":"")+'>3 ч</option></select></div>');
+      // время — быстрые пресеты + «Другое время» (нативный пикер)
+      var tH='<div class="chips" style="margin-bottom:8px">';
+      TP.forEach(function(t){ tH+='<button class="chip'+(S.time===t&&!S.custTime?" sel":"")+'" data-tm="'+t+'">'+t+'</button>'; });
+      tH+='<button class="chip'+(S.custTime?" sel":"")+'" id="f_timeother">⌚ Другое время</button>';
+      tH+='</div>';
+      if(S.custTime) tH+='<input id="f_time" type="time" value="'+esc(S.time)+'" style="margin-bottom:8px">';
+      tH+='<div class="lab" style="margin:2px 0 4px"><span>Длительность</span></div>';
+      tH+='<select id="f_du"><option value="60"'+(S.du===60?" selected":"")+'>1 ч</option><option value="90"'+(S.du===90?" selected":"")+'>1,5 ч</option><option value="120"'+(S.du===120?" selected":"")+'>2 ч</option><option value="180"'+(S.du===180?" selected":"")+'>3 ч</option></select>';
+      html+=row("tm","Время",mkEl("tm",!!S.time),tH);
 
-      html+=row("p","Место",(S.online||!!S.place),
+      html+=row("p","Место",mkEl("p",(S.online||!!S.place)),
         '<div class="flex"><input id="f_place" value="'+esc(S.place)+'" placeholder="Адрес"'+(S.online?" disabled":"")+'>'+
         '<button class="chip'+(S.online?" sel":"")+'" id="f_online" style="flex:0 0 auto">🌐 Онлайн</button></div>');
 
-      html+=row("c","Город",!!S.city,'<input id="f_city" value="'+esc(S.city)+'" placeholder="Город">');
+      html+=row("c","Город",mkEl("c",!!S.city),'<input id="f_city" value="'+esc(S.city)+'" placeholder="Город">');
 
       var catH='<div class="chips">'; CATS.forEach(function(c){ catH+='<button class="chip'+(S.cat===c.key?" sel":"")+'" data-cat="'+c.key+'">'+c.label+'</button>'; }); catH+='</div>';
-      html+=row("cat","Категория",true,catH);
+      html+=row("cat","Категория",mkEl("cat",true),catH);
 
-      html+=row("pr","Цена",true,'<div class="flex"><button class="chip'+(S.free?" sel":"")+'" id="f_free" style="flex:0 0 auto">Бесплатно</button>'+
+      html+=row("pr","Цена",mkEl("pr",true),'<div class="flex"><button class="chip'+(S.free?" sel":"")+'" id="f_free" style="flex:0 0 auto">Бесплатно</button>'+
         '<input id="f_price" inputmode="numeric" value="'+esc(S.priceNum)+'" placeholder="Сумма, ₽"'+(S.free?" disabled":"")+'></div>');
 
-      html+=row("cov","Обложка",true,'<div class="covs"><div class="cov cov0'+(S.cov===0?" sel":"")+'" data-cov="0"></div><div class="cov cov1'+(S.cov===1?" sel":"")+'" data-cov="1"></div><div class="cov cov2'+(S.cov===2?" sel":"")+'" data-cov="2"></div></div>');
+      html+=row("cov","Обложка",mkEl("cov",true),'<div class="covs"><div class="cov cov0'+(S.cov===0?" sel":"")+'" data-cov="0"></div><div class="cov cov1'+(S.cov===1?" sel":"")+'" data-cov="1"></div><div class="cov cov2'+(S.cov===2?" sel":"")+'" data-cov="2"></div></div>');
 
-      html+=row("desc","Описание",true,'<textarea id="f_desc" placeholder="Описание">'+esc(S.desc)+'</textarea>');
+      // Описание — необязательное: серая метка «необязательно», не зелёная ✓
+      var descMk = S.desc ? '<span class="mk ok">\u2713</span>' : '<span class="opt">необязательно</span>';
+      html+=row("desc","Описание",descMk,'<textarea id="f_desc" placeholder="Описание (можно не заполнять)">'+esc(S.desc)+'</textarea>');
 
       f.innerHTML=html;
       bind();
       renderPreview();
       updateMainButton();
+
+      if(openPickerNext){
+        openPickerNext=false;
+        var ti=document.getElementById("f_time");
+        if(ti){ try{ ti.showPicker(); }catch(e){ ti.focus(); } }
+      }
     }
 
     function esc(s){return String(s==null?"":s).replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");}
 
     function bind(){
       document.getElementById("f_title").oninput=function(e){S.title=e.target.value;touch();};
-      document.getElementById("f_time").oninput=function(e){S.time=e.target.value;touch();};
+      var ti=document.getElementById("f_time"); if(ti) ti.oninput=function(e){S.time=e.target.value;touch();};
       document.getElementById("f_du").onchange=function(e){S.du=parseInt(e.target.value,10);};
       document.getElementById("f_city").oninput=function(e){S.city=e.target.value;touch();};
       var fp=document.getElementById("f_place"); if(fp) fp.oninput=function(e){S.place=e.target.value;touch();};
       document.getElementById("f_online").onclick=function(){S.online=!S.online; if(S.online) S.place=""; render();};
       document.getElementById("f_free").onclick=function(){S.free=!S.free; if(S.free) S.priceNum=""; render();};
       var pr=document.getElementById("f_price"); if(pr) pr.oninput=function(e){S.priceNum=e.target.value.replace(/\D/g,"");touch();};
-      document.getElementById("f_desc").oninput=function(e){S.desc=e.target.value;};
+      document.getElementById("f_desc").oninput=function(e){S.desc=e.target.value;touch();};
       var cp=document.getElementById("calprev"), cn=document.getElementById("calnext");
       cp.onclick=function(){ shiftMonth(-1); }; cn.onclick=function(){ shiftMonth(1); };
       Array.prototype.forEach.call(document.querySelectorAll(".cal .d"),function(btn){ btn.onclick=function(){ var dd=parseInt(btn.getAttribute("data-d"),10); S.date=fmtDate(calYM.y,calYM.m,dd); render(); }; });
+      Array.prototype.forEach.call(document.querySelectorAll("[data-tm]"),function(btn){ btn.onclick=function(){ S.time=btn.getAttribute("data-tm"); S.custTime=false; render(); }; });
+      var other=document.getElementById("f_timeother"); if(other) other.onclick=function(){ S.custTime=true; openPickerNext=true; render(); };
       Array.prototype.forEach.call(document.querySelectorAll("[data-cat]"),function(btn){ btn.onclick=function(){ S.cat=btn.getAttribute("data-cat"); render(); }; });
       Array.prototype.forEach.call(document.querySelectorAll("[data-cov]"),function(btn){ btn.onclick=function(){ S.cov=parseInt(btn.getAttribute("data-cov"),10); render(); }; });
     }
@@ -205,6 +253,7 @@
       document.getElementById("pvPrice").textContent = "💰 "+(priceStr()||"цена не указана");
       document.getElementById("pvCat").textContent = catLabel(S.cat);
       var ph=document.getElementById("pvPh"); ph.className="ph cov"+S.cov;
+      document.getElementById("pvPhTitle").textContent = S.title||"";
     }
 
     function resultPayload(){
@@ -221,29 +270,37 @@
       var data=JSON.stringify(resultPayload());
       if(data.length>4096){ alert("Слишком много данных"); return; }
       if(TG && TG.sendData){ TG.sendData(data); }
-      else { console.log("sendData:",data); alert("ДЕМО (вне Telegram): отправил бы боту:\\n"+data); }
+      else { console.log("sendData:",data); alert("ДЕМО (вне Telegram): отправил бы боту:\n"+data); }
+    }
+
+    // Нажатие главной кнопки: готово -> публикуем; не готово -> ведём к первому пустому полю.
+    function onMain(){
+      var fm=firstMissing();
+      if(fm){ scrollToField(fm.key); return; }
+      publish();
     }
 
     function updateMainButton(){
-      var ok=!required();
+      var fm=firstMissing();
+      var label = fm ? fm.label : "Опубликовать";
       if(TG && TG.MainButton){
         var mb=TG.MainButton;
-        mb.setText(ok?"Опубликовать":"Заполните поля со знаком !");
+        mb.setText(label);
         try{ mb.setParams({color:"#CCFF66", text_color:"#111111"}); }catch(e){}
-        if(ok){ mb.enable(); } else { mb.disable(); }
+        mb.enable(); // всегда активна: тап по незаполненной ведёт к полю
         mb.show();
       }
       var db=document.getElementById("devbtn");
-      if(!TG){ db.style.display="block"; db.disabled=!ok; db.textContent=ok?"Опубликовать":"Заполните поля со знаком !"; }
+      if(!TG){ db.style.display="block"; db.textContent=label; }
     }
 
     // init
     if(TG){
       try{ TG.ready(); TG.expand(); }catch(e){}
-      try{ TG.MainButton.onClick(publish); }catch(e){}
+      try{ TG.MainButton.onClick(onMain); }catch(e){}
       try{ TG.onEvent("themeChanged", function(){ /* CSS-переменные обновятся сами */ }); }catch(e){}
     } else {
-      document.getElementById("devbtn").onclick=publish;
+      document.getElementById("devbtn").onclick=onMain;
     }
     render();
   })();
